@@ -1,0 +1,25 @@
+function EmptyState({ icon, title, description, action }) {
+  return (
+    <div className="card text-center py-12">
+      <div className="text-6xl mb-4">{icon}</div>
+      <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">
+        {title}
+      </h3>
+      <p className="text-gray-600 dark:text-gray-400 mb-6">
+        {description}
+      </p>
+      {action && (
+        <button
+          onClick={action.onClick}
+          className="btn-primary"
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
+  )
+}
+
+export default EmptyState
+
+
