@@ -4,6 +4,7 @@ import { ThemeProvider } from './contexts/ThemeContext'
 import Navbar from './components/Navbar'
 import Dashboard from './pages/Dashboard'
 import ApplicationForm from './pages/ApplicationForm'
+import ApplicationInsights from './pages/ApplicationInsights'
 
 function App() {
   return (
@@ -16,6 +17,7 @@ function App() {
             <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
               <Routes>
                 <Route path="/" element={<Dashboard />} />
+                <Route path="/insights" element={<ApplicationInsights />} />
                 <Route path="/application/new" element={<ApplicationForm />} />
                 <Route path="/application/:id" element={<ApplicationForm />} />
                 <Route path="*" element={<Navigate to="/" replace />} />

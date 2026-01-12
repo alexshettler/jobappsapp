@@ -1,4 +1,4 @@
-import { Edit, Trash2, ExternalLink, Calendar, User, Phone, Mail, DollarSign } from 'lucide-react'
+import { Edit, Trash2, ExternalLink, Calendar, User, Phone, Mail, DollarSign, Eye } from 'lucide-react'
 import { STATUS_COLORS, APPLICATION_STATUSES } from '../utils/constants'
 
 function ApplicationCard({ application, onEdit, onDelete }) {
@@ -30,6 +30,12 @@ function ApplicationCard({ application, onEdit, onDelete }) {
             <span className={`badge ${STATUS_COLORS[application.status] || STATUS_COLORS['not-started']}`}>
               {statusLabel}
             </span>
+            {application.companyViewed && (
+              <span className="badge bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400 flex items-center gap-1">
+                <Eye size={14} />
+                {application.viewedDate ? `Viewed ${formatDate(application.viewedDate)}` : 'Viewed'}
+              </span>
+            )}
             {application.salary && (
               <span className="badge bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-400 flex items-center gap-1">
                 <DollarSign size={14} />

@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApplications } from '../hooks/useApplications'
 import { APPLICATION_STATUSES } from '../utils/constants'
-import { Plus, Search, Filter } from 'lucide-react'
+import { Plus, Search, Filter, BarChart3 } from 'lucide-react'
 import ApplicationCard from '../components/ApplicationCard'
 import StatsCard from '../components/StatsCard'
 import EmptyState from '../components/EmptyState'
@@ -63,13 +63,22 @@ function Dashboard() {
           <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Job Applications</h1>
           <p className="text-gray-600 dark:text-gray-300 mt-1">Track and manage your job search</p>
         </div>
-        <button
-          onClick={() => navigate('/application/new')}
-          className="btn-primary flex items-center justify-center gap-2"
-        >
-          <Plus size={20} />
-          Add Application
-        </button>
+        <div className="flex gap-3">
+          <button
+            onClick={() => navigate('/insights')}
+            className="btn-secondary flex items-center justify-center gap-2"
+          >
+            <BarChart3 size={20} />
+            Insights
+          </button>
+          <button
+            onClick={() => navigate('/application/new')}
+            className="btn-primary flex items-center justify-center gap-2"
+          >
+            <Plus size={20} />
+            Add Application
+          </button>
+        </div>
       </div>
 
       {/* Stats Cards */}
