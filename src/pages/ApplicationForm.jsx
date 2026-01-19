@@ -23,8 +23,6 @@ function ApplicationForm() {
     contactName: '',
     contactEmail: '',
     contactPhone: '',
-    resumeVersion: '',
-    coverLetterVersion: '',
     notes: '',
   })
 
@@ -50,8 +48,6 @@ function ApplicationForm() {
           contactName: data.contactName || '',
           contactEmail: data.contactEmail || '',
           contactPhone: data.contactPhone || '',
-          resumeVersion: data.resumeVersion || '',
-          coverLetterVersion: data.coverLetterVersion || '',
           notes: data.notes || '',
         })
       } else {
@@ -263,42 +259,6 @@ function ApplicationForm() {
                   onChange={handleChange}
                   className="input-field"
                   placeholder="+1 (555) 123-4567"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Application Materials */}
-          <div className="bg-amber-100 dark:bg-amber-950/30 rounded-lg p-5 border border-amber-200 dark:border-amber-900/50">
-            <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-4 uppercase tracking-wide">
-              Application Materials
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                  Resume Version
-                </label>
-                <input
-                  type="text"
-                  name="resumeVersion"
-                  value={formData.resumeVersion}
-                  onChange={handleChange}
-                  className="input-field"
-                  placeholder="e.g., Resume_V2_Tech"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                  Cover Letter Version
-                </label>
-                <input
-                  type="text"
-                  name="coverLetterVersion"
-                  value={formData.coverLetterVersion}
-                  onChange={handleChange}
-                  className="input-field"
-                  placeholder="e.g., CoverLetter_Generic"
                 />
               </div>
             </div>
