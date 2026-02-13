@@ -339,3 +339,9 @@ function ApplicationInsights() {
 
 export default ApplicationInsights
 
+
+
+
+
+
+

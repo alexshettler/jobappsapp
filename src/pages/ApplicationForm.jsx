@@ -17,9 +17,11 @@ function ApplicationForm() {
   const [formData, setFormData] = useState({
     company: '',
     position: '',
+    salary: '',
     jobLink: '',
     status: 'not-started',
     deadline: '',
+    resumeViewed: false,
     contactName: '',
     contactEmail: '',
     contactPhone: '',
@@ -42,9 +44,11 @@ function ApplicationForm() {
         setFormData({
           company: data.company || '',
           position: data.position || '',
+          salary: data.salary || '',
           jobLink: data.jobLink || '',
           status: data.status || 'not-started',
           deadline: data.deadline || '',
+          resumeViewed: data.resumeViewed || false,
           contactName: data.contactName || '',
           contactEmail: data.contactEmail || '',
           contactPhone: data.contactPhone || '',
@@ -62,8 +66,11 @@ function ApplicationForm() {
   }
 
   const handleChange = (e) => {
-    const { name, value } = e.target
-    setFormData((prev) => ({ ...prev, [name]: value }))
+    const { name, value, type, checked } = e.target
+    setFormData((prev) => ({ 
+      ...prev, 
+      [name]: type === 'checkbox' ? checked : value 
+    }))
   }
 
   const handleSubmit = async (e) => {
@@ -159,18 +166,34 @@ function ApplicationForm() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                  Job Posting URL
-                </label>
-                <input
-                  type="url"
-                  name="jobLink"
-                  value={formData.jobLink}
-                  onChange={handleChange}
-                  className="input-field"
-                  placeholder="https://..."
-                />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                    Salary Range
+                  </label>
+                  <input
+                    type="text"
+                    name="salary"
+                    value={formData.salary}
+                    onChange={handleChange}
+                    className="input-field"
+                    placeholder="e.g., $80,000 - $100,000"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+                    Job Posting URL
+                  </label>
+                  <input
+                    type="url"
+                    name="jobLink"
+                    value={formData.jobLink}
+                    onChange={handleChange}
+                    className="input-field"
+                    placeholder="https://..."
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -211,6 +234,21 @@ function ApplicationForm() {
                   className="input-field"
                 />
               </div>
+            </div>
+
+            <div className="mt-4 pt-4 border-t border-violet-200 dark:border-violet-900/50">
+              <label className="flex items-center gap-3 cursor-pointer group">
+                <input
+                  type="checkbox"
+                  name="resumeViewed"
+                  checked={formData.resumeViewed}
+                  onChange={handleChange}
+                  className="w-4 h-4 text-violet-600 bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 rounded focus:ring-2 focus:ring-violet-500 dark:focus:ring-violet-600 cursor-pointer"
+                />
+                <span className="text-sm font-medium text-gray-700 dark:text-gray-300 group-hover:text-gray-900 dark:group-hover:text-white transition-colors">
+                  Employer has viewed my resume
+                </span>
+              </label>
             </div>
           </div>
 

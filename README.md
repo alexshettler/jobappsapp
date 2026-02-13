@@ -1,123 +1,265 @@
-# Job Application Tracker 💼
+# Job Application Tracker - Desktop Application
 
-A modern, full-featured job application tracking system built with React, Firebase, and Tailwind CSS.
+A desktop application for tracking job applications, built with React, Electron, and Firebase.
 
-## Features
+## Quick Start
 
-- 📊 **Dashboard** - View all your applications at a glance with statistics
-- ✏️ **CRUD Operations** - Create, read, update, and delete job applications
-- 🔍 **Search & Filter** - Filter applications by status, priority, or search terms
-- 🌓 **Dark Mode** - Built-in dark mode support
-- 📱 **Responsive Design** - Works seamlessly on desktop and mobile devices
-- 🎨 **Beautiful UI** - Modern, clean interface with smooth animations
-
-## Tech Stack
-
-- **Frontend**: React 18 + Vite
-- **Styling**: Tailwind CSS
-- **Backend**: Firebase Firestore
-- **Icons**: Lucide React
-- **Routing**: React Router v6
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 16+ installed
-- Firebase account and project
-
-### Installation
-
-1. Clone the repository:
+### Development Mode
 ```bash
-git clone <repository-url>
-cd jobapps
-```
-
-2. Install dependencies:
-```bash
+# Install dependencies (first time only)
 npm install
+
+# Run in development mode (with auto-reload)
+npm run electron:dev
 ```
 
-3. Create a Firebase project:
-   - Go to [Firebase Console](https://console.firebase.google.com/)
-   - Create a new project
-   - Create a Firestore database
-
-4. Set up environment variables:
-   - Copy `.env.example` to `.env`
-   - Fill in your Firebase configuration values
-
-5. Start the development server:
+### Build Desktop Application
 ```bash
-npm run dev
+# Build portable .exe and installer
+npm run electron:build
+
+# Output: release/Job Application Tracker-1.0.0-x64.exe (installer)
+#         release/Job Application Tracker-1.0.0-portable.exe (portable)
 ```
+
+### Test Build (Faster)
+```bash
+# Build unpacked version for testing
+npm run electron:build:dir
+
+# Run the exe directly
+cd release/win-unpacked
+start "Job Application Tracker.exe"
+```
+
+## How to Use the Desktop App
+
+### Running the Application
+1. **Portable Version** (Recommended for first-time testing):
+   - Navigate to `release/` folder after build
+   - Double-click `Job Application Tracker-1.0.0-portable.exe`
+   - No installation required!
+
+2. **Installer Version** (For permanent installation):
+   - Double-click `Job Application Tracker-1.0.0-x64.exe`
+   - Choose installation directory
+   - Creates Start Menu and Desktop shortcuts
+
+### Features
+- ✅ Runs as native Windows desktop application
+- ✅ Track job applications with status, company, position, date
+- ✅ View application insights and statistics
+- ✅ Dark/light theme toggle
+- ✅ Data synced to Firebase (requires internet)
+- ✅ Works offline after initial data load (read-only)
 
 ## Project Structure
 
 ```
-src/
-├── components/       # Reusable UI components
-├── contexts/        # React Context providers (Applications, Theme)
-├── hooks/           # Custom React hooks
-├── pages/           # Page components (Dashboard, ApplicationForm)
-├── utils/           # Utility functions and constants
-├── firebase.js      # Firebase configuration
-├── App.jsx          # Main app component with routing
-├── main.jsx         # Entry point
-└── index.css        # Global styles
+jobapps/
+├── src/                    # React application source
+│   ├── components/         # React components
+│   ├── contexts/           # Context providers
+│   ├── pages/              # Page components
+│   └── firebase.js         # Firebase configuration
+├── electron/               # Electron configuration
+│   ├── main.cjs            # Main process (Node.js)
+│   └── preload.cjs         # Preload script (security)
+├── build/                  # Build resources
+│   ├── icon.ico            # Windows icon
+│   ├── icon.png            # PNG icon
+│   └── icon-source.svg     # Editable SVG icon
+├── scripts/                # Build utilities
+│   └── generate-icon.js    # Icon generator
+├── dist/                   # Vite build output
+└── release/                # Final executables
 ```
 
-## Usage
+## Technologies Used
 
-### Creating an Application
-
-1. Click "Add Application" button on the dashboard
-2. Fill in the required fields (Company, Position)
-3. Add optional details (contact info, deadlines, notes)
-4. Click "Add Application" to save
-
-### Editing an Application
-
-1. Click the "Edit" button on any application card
-2. Modify the fields
-3. Click "Update Application" to save changes
-
-### Filtering Applications
-
-- Use the search bar to find applications by company or position
-- Filter by status (Not Started, Applied, Interviewing, etc.)
-- Filter by priority (Low, Medium, High)
-
-## Firestore Security Rules
-
-For personal use, you can use these simple security rules (or configure more restrictive rules):
-
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /applications/{applicationId} {
-      allow read, write: if true;  // Open for single-user use
-    }
-  }
-}
-```
-
-**Note:** For production use with multiple users, implement proper authentication and security rules.
+- **Frontend**: React 18 + React Router
+- **Build Tool**: Vite 5
+- **Desktop**: Electron 40
+- **Packaging**: electron-builder 26
+- **Database**: Firebase Firestore
+- **Styling**: Tailwind CSS
+- **Icons**: Lucide React
 
 ## Available Scripts
 
-- `npm run dev` - Start development server
-- `npm run build` - Build for production
-- `npm run preview` - Preview production build
-- `npm run lint` - Run ESLint
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Run Vite dev server (web version) |
+| `npm run build` | Build web version to `dist/` |
+| `npm run electron:dev` | Run desktop app in development mode |
+| `npm run electron:build` | Build production Windows executables |
+| `npm run electron:build:dir` | Build unpacked version (faster for testing) |
+| `npm run generate-icon` | Regenerate app icon from SVG |
+| `npm run lint` | Run ESLint |
 
-## Contributing
+## Customizing the Icon
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+### Method 1: Replace SVG and Regenerate
+```bash
+# 1. Replace build/icon-source.svg with your design
+# 2. Run generator
+npm run generate-icon
+# 3. Rebuild app
+npm run electron:build
+```
+
+### Method 2: Direct Replacement
+1. Create a 512x512 PNG of your icon
+2. Convert to .ico format using https://convertio.co/png-ico/
+3. Replace `build/icon.ico` with your file
+4. Rebuild the application
+
+## Firebase Setup
+
+1. Create a Firebase project at https://console.firebase.google.com
+2. Enable Firestore Database
+3. Create `.env.local` file in project root:
+
+```env
+VITE_FIREBASE_API_KEY=your_api_key
+VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your_project_id
+VITE_FIREBASE_STORAGE_BUCKET=your_project.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+VITE_FIREBASE_APP_ID=your_app_id
+```
+
+4. Restart the application
+
+## Build Output
+
+After running `npm run electron:build`, you'll find:
+
+```
+release/
+├── Job Application Tracker-1.0.0-x64.exe      # NSIS Installer
+├── Job Application Tracker-1.0.0-portable.exe # Portable executable
+└── win-unpacked/                               # Unpacked application folder
+    └── Job Application Tracker.exe             # Direct executable
+```
+
+## Windows-Specific Notes
+
+### First Launch Warning
+Windows SmartScreen may show a warning for unsigned applications. This is normal.
+- Click "More info" → "Run anyway"
+- Or obtain a code signing certificate to remove the warning
+
+### Firewall Prompt
+Windows Firewall may ask for network permission on first launch.
+- This is required for Firebase connectivity
+- Click "Allow access"
+
+### Installation Location
+Default NSIS installer location:
+- `C:\Users\<YourName>\AppData\Local\Programs\jobapps\`
+
+## Troubleshooting
+
+### "Cannot find module electron"
+```bash
+# Clean install
+rmdir /s /q node_modules
+del package-lock.json
+npm install
+```
+
+### Blank Window on Launch
+```bash
+# Rebuild Vite output
+npm run build
+npm run electron:build:dir
+```
+
+### Firebase Connection Issues
+1. Check internet connection
+2. Verify `.env.local` configuration
+3. Check Windows Firewall settings
+4. Review console for errors (Dev mode: `npm run electron:dev`)
+
+### Icon Not Showing
+```bash
+# Regenerate icon
+npm run generate-icon
+# Clear cache and rebuild
+rmdir /s /q release
+npm run electron:build
+```
+
+## Development vs Production
+
+### Development (`npm run electron:dev`)
+- ✅ Hot Module Replacement (HMR)
+- ✅ React Fast Refresh
+- ✅ DevTools auto-open
+- ✅ Loads from `http://localhost:3000`
+- ✅ Source maps enabled
+
+### Production (`npm run electron:build`)
+- ✅ Optimized bundle size
+- ✅ Minified code
+- ✅ Code splitting
+- ✅ Loads from `file://` protocol
+- ✅ Single executable file
+
+## Security
+
+### Implemented Measures
+- ✅ Context isolation enabled
+- ✅ Node integration disabled
+- ✅ Sandboxed renderer process
+- ✅ Controlled API exposure via preload script
+- ✅ External links open in default browser
+- ✅ Navigation restricted to allowed domains
+
+### Considerations
+- ⚠️ Firebase credentials visible in client (normal for web apps)
+- ⚠️ Requires internet connection for data sync
+- ⚠️ Unsigned executable (Windows SmartScreen warning)
+
+## Distribution
+
+### For Personal Use
+Use the **portable version**:
+- Single .exe file
+- No installation needed
+- Run from USB drive
+- File: `Job Application Tracker-1.0.0-portable.exe`
+
+### For Professional Distribution
+Use the **installer version**:
+- Professional installer UI
+- Desktop and Start Menu shortcuts
+- Uninstaller included
+- File: `Job Application Tracker-1.0.0-x64.exe`
+
+Recommended: Obtain a code signing certificate to remove Windows SmartScreen warnings.
+
+## Documentation
+
+See [DESKTOP_BUILD_GUIDE.md](./DESKTOP_BUILD_GUIDE.md) for:
+- Detailed architecture explanation
+- Step-by-step build process
+- Windows-specific pitfalls
+- Testing procedures
+- Advanced configuration
 
 ## License
 
-MIT License - feel free to use this project for personal or commercial purposes.
+This project is private and not licensed for distribution.
 
+## Support
+
+For issues or questions:
+1. Check `DESKTOP_BUILD_GUIDE.md` for detailed troubleshooting
+2. Review Electron documentation: https://www.electronjs.org/docs
+3. Review electron-builder docs: https://www.electron.build
+
+---
+
+**Built with ❤️ using React + Electron**
