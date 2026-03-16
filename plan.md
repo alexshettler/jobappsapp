@@ -15,26 +15,25 @@
 5. [Skill Definitions (SKILL.md)](#skill-definitions)
 6. [LLM-Driven Opportunity Matching](#opportunity-matching)
 7. [Polling & Scheduling Architecture](#polling-architecture)
-8. [State Management & plan.md Synchronization](#state-management)
+8. [State Management & Data Files](#state-management)
 9. [Google API Authentication Strategy](#google-api-authentication-strategy)
 10. [Data Flow & Sequence Diagrams](#data-flow)
 11. [File & Directory Structure](#file-structure)
 12. [Dependency Manifest](#dependency-manifest)
-13. [Job Search Status](#job-search-status)
-14. [Implementation Roadmap](#implementation-roadmap)
-15. [Risk Register & Mitigations](#risk-register)
+13. [Implementation Roadmap](#implementation-roadmap)
+14. [Risk Register & Mitigations](#risk-register)
 
 ---
 
 ## 1. Executive Summary <a id="executive-summary"></a>
 
-This document defines the architecture for a **Career Tracker Agent** — a multi-agent Python system built on the Claude Agent SDK. The system autonomously monitors Gmail and Google Calendar for job-search activity, uses **LLM-driven reasoning** (not hardcoded rules) to match findings to tracked opportunities, and synchronizes state to this `plan.md` file as the single source of truth. Monitoring runs on application launch and every 30 minutes thereafter.
+This document defines the architecture for a **Career Tracker Agent** — a multi-agent Python system built on the Claude Agent SDK. The system autonomously monitors Gmail and Google Calendar for job-search activity, uses **LLM-driven reasoning** (not hardcoded rules) to match findings to tracked opportunities, and synchronizes state to dedicated data files under `agent/data/`. Monitoring runs on application launch and every 30 minutes thereafter.
 
 ### Core Agents
 
 | Agent | SDK Primitive | Role |
 |-------|--------------|------|
-| **CareerOrchestratorAgent** | `ClaudeSDKClient` | Primary orchestrator; manages workflow, delegates to sub-agent, updates `plan.md` |
+| **CareerOrchestratorAgent** | `ClaudeSDKClient` | Primary orchestrator; manages workflow, delegates to sub-agent, updates data files |
 | **CommunicationsSubAgent** | `AgentDefinition` (subagent) | Specialized sub-agent for Gmail and Calendar integrations |
 
 ### Core Tools (Custom MCP)
@@ -43,11 +42,13 @@ This document defines the architecture for a **Career Tracker Agent** — a mult
 |------|--------|---------|
 | `gmail_search` | `career-comms` | Query Gmail for job-related threads |
 | `gmail_get_message` | `career-comms` | Retrieve full message body and metadata |
-| `calendar_list_events` | `career-comms` | List upcoming calendar events matching interview patterns |
+| `calendar_list_events` | `career-comms` | List upcoming calendar events |
 | `calendar_get_event` | `career-comms` | Fetch event details (meeting link, attendees, description) |
-| `plan_read_section` | `state-manager` | Read a named section from `plan.md` |
-| `plan_append_entry` | `state-manager` | Append a structured entry to the Job Search Status table |
-| `plan_update_section` | `state-manager` | Replace or update an entire named section in `plan.md` |
+| `read_opportunities` | `state-manager` | Read the full opportunity table from `agent/data/opportunities.md` |
+| `upsert_opportunity` | `state-manager` | Insert or update a row in `agent/data/opportunities.md` |
+| `append_activity_log` | `state-manager` | Append an entry to `agent/data/activity_log.md` |
+| `read_sweep_state` | `state-manager` | Read last sweep metadata from `agent/data/sweep_state.md` |
+| `update_sweep_state` | `state-manager` | Update sweep metadata in `agent/data/sweep_state.md` |
 
 ### Skills (SKILL.md Files)
 
@@ -71,22 +72,24 @@ This document defines the architecture for a **Career Tracker Agent** — a mult
 │  │  System Prompt:                                               │  │
 │  │  "You are a career tracking orchestrator. Delegate            │  │
 │  │   communication tasks to the comms-agent. Use the             │  │
-│  │   state-manager tools to keep plan.md updated."               │  │
+│  │   state-manager tools to update agent/data/ files."           │  │
 │  │                                                               │  │
 │  │  Allowed Tools:                                               │  │
 │  │  [Task, Skill, Read, Write, Grep, Glob,                      │  │
-│  │   mcp__state-manager__plan_read_section,                      │  │
-│  │   mcp__state-manager__plan_append_entry,                      │  │
-│  │   mcp__state-manager__plan_update_section]                    │  │
+│  │   mcp__state-manager__read_opportunities,                     │  │
+│  │   mcp__state-manager__upsert_opportunity,                     │  │
+│  │   mcp__state-manager__append_activity_log,                    │  │
+│  │   mcp__state-manager__read_sweep_state,                       │  │
+│  │   mcp__state-manager__update_sweep_state]                     │  │
 │  └──────────┬────────────────────────────────┬───────────────────┘  │
 │             │                                │                      │
 │    ┌────────▼────────┐            ┌──────────▼──────────┐          │
 │    │  Task Tool       │            │  State Manager MCP  │          │
 │    │  (delegates to   │            │  (in-process server)│          │
-│    │   sub-agent)     │            │                     │          │
-│    └────────┬─────────┘            │  plan_read_section  │          │
-│             │                      │  plan_append_entry  │          │
-│    ┌────────▼──────────────────┐   │  plan_update_section│          │
+│    │   sub-agent)     │            │  → agent/data/      │          │
+│    └────────┬─────────┘            │  read_opportunities │          │
+│             │                      │  upsert_opportunity │          │
+│    ┌────────▼──────────────────┐   │  append_activity_log│          │
 │    │ CommunicationsSubAgent   │   └─────────────────────┘          │
 │    │ (AgentDefinition)        │                                     │
 │    │                          │                                     │
@@ -131,15 +134,15 @@ This document defines the architecture for a **Career Tracker Agent** — a mult
 - Maintains conversation context across multiple exchanges (polling cycles)
 - Supports custom tools via MCP servers
 - Supports hooks for logging and auditing
-- Enables response-driven flow (react to sub-agent results, then update plan.md)
+- Enables response-driven flow (react to sub-agent results, then update data files)
 
 **Responsibilities:**
 1. Initialize and manage the agent lifecycle
-2. On launch, read the current Job Search Status table from `plan.md` and run an immediate sweep
+2. On launch, read the current Job Search Status table from `agent/data/opportunities.md` and run an immediate sweep
 3. Every 30 minutes, re-read the Job Search Status table and trigger a new sweep
 4. Before each sweep, pass the full opportunity table as context to `CommunicationsSubAgent` via the `Task` tool prompt — the LLM uses this to match emails/events to known opportunities
 5. Receive structured results from the sub-agent (with opportunity associations determined by the LLM)
-6. Invoke `state-manager` MCP tools to synchronize findings to `plan.md`
+6. Invoke `state-manager` MCP tools to synchronize findings to `agent/data/` files
 7. Maintain a high-level summary of job search status
 
 **Pseudocode (structure only — not for execution):**
@@ -166,17 +169,20 @@ async def run_orchestrator():
     options = ClaudeAgentOptions(
         system_prompt=(
             "You are the Career Tracker Orchestrator. Your job is to:\n"
-            "1. Read the current 'Job Search Status' table from plan.md.\n"
+            "1. Read the opportunity table from agent/data/opportunities.md.\n"
             "2. Pass the FULL opportunity table to comms-agent so it can\n"
             "   match emails and calendar events to known opportunities.\n"
             "3. Delegate Gmail and Calendar monitoring to comms-agent.\n"
-            "4. Use state-manager tools to update plan.md with findings.\n"
+            "4. Use state-manager tools to update data files with findings.\n"
             "5. Summarize changes after each monitoring cycle.\n\n"
-            "CRITICAL: Before every sweep, you MUST read the Job Search\n"
-            "Status section and include it verbatim in your Task prompt\n"
-            "to comms-agent. The LLM in comms-agent uses this context to\n"
-            "associate emails/events with the correct opportunity. Do NOT\n"
-            "hardcode any matching rules — let the LLM decide.\n\n"
+            "CRITICAL: Before every sweep, you MUST use read_opportunities\n"
+            "and include the table verbatim in your Task prompt to comms-agent.\n"
+            "The LLM in comms-agent uses this context to associate emails/events\n"
+            "with the correct opportunity. Do NOT hardcode any matching rules.\n\n"
+            "DATA FILES (never modify plan.md):\n"
+            "- agent/data/opportunities.md — opportunity table (read/write)\n"
+            "- agent/data/activity_log.md — audit trail (append-only)\n"
+            "- agent/data/sweep_state.md — polling metadata (read/write)\n\n"
             "IMPORTANT: Always delegate external API calls to comms-agent. "
             "Never call career-comms tools directly."
         ),
@@ -187,9 +193,11 @@ async def run_orchestrator():
             "Task",                                        # Invoke sub-agents
             "Skill",                                       # Invoke Skills
             "Read", "Grep", "Glob",                        # File access
-            "mcp__state-manager__plan_read_section",       # Read plan.md
-            "mcp__state-manager__plan_append_entry",       # Append to plan.md
-            "mcp__state-manager__plan_update_section",     # Update plan.md
+            "mcp__state-manager__read_opportunities",      # Read opportunities
+            "mcp__state-manager__upsert_opportunity",      # Insert/update opportunity
+            "mcp__state-manager__append_activity_log",     # Log actions
+            "mcp__state-manager__read_sweep_state",        # Read sweep metadata
+            "mcp__state-manager__update_sweep_state",      # Update sweep metadata
         ],
         agents={
             "comms-agent": AgentDefinition(
@@ -262,11 +270,14 @@ async def run_orchestrator():
         # === INITIAL SWEEP ON LAUNCH ===
         await client.query(
             "Run a full monitoring sweep:\n"
-            "1) First, read the 'Job Search Status' section from plan.md.\n"
-            "2) Pass the FULL table to comms-agent in your Task prompt.\n"
-            "3) Tell comms-agent to scan Gmail and Calendar, matching\n"
+            "1) Use read_opportunities to get the current table.\n"
+            "2) Use read_sweep_state to check last sweep time.\n"
+            "3) Pass the FULL opportunity table to comms-agent.\n"
+            "4) Tell comms-agent to scan Gmail and Calendar, matching\n"
             "   findings against the opportunities in the table.\n"
-            "4) Update plan.md with the results."
+            "5) Use upsert_opportunity to update/add rows.\n"
+            "6) Use append_activity_log to log actions.\n"
+            "7) Use update_sweep_state to record this sweep."
         )
 
         async for message in client.receive_response():
@@ -284,11 +295,10 @@ async def run_orchestrator():
 
             await client.query(
                 "Run a scheduled monitoring sweep (30-min interval):\n"
-                "1) Re-read the 'Job Search Status' section from plan.md.\n"
-                "2) Pass the FULL table to comms-agent in your Task prompt.\n"
-                "3) Tell comms-agent to scan Gmail and Calendar for\n"
-                "   anything new since the last sweep.\n"
-                "4) Update plan.md with any changes."
+                "1) Use read_opportunities to get the current table.\n"
+                "2) Use read_sweep_state to get last sweep timestamp.\n"
+                "3) Pass both to comms-agent for incremental scan.\n"
+                "4) Update data files with any changes."
             )
 
             async for message in client.receive_response():
@@ -315,7 +325,7 @@ async def run_orchestrator():
 
 **How Opportunity Matching Works (LLM, not hardcoded):**
 
-The orchestrator reads `plan.md`'s Job Search Status table before each sweep and includes it verbatim in the Task prompt to this sub-agent. The sub-agent's LLM then:
+The orchestrator reads `agent/data/opportunities.md` before each sweep and includes it verbatim in the Task prompt to this sub-agent. The sub-agent's LLM then:
 1. Fetches raw emails/events via MCP tools (no pre-filtering by keyword — the LLM decides relevance)
 2. Reads each email's sender, subject, body, and thread context
 3. Reads each calendar event's title, attendees, organizer, and description
@@ -413,50 +423,75 @@ This approach avoids brittle keyword matching and handles edge cases like:
 
 **File:** `agent/tools/state_tools.py`
 
-#### Tool: `plan_read_section`
+All state-manager tools operate on dedicated data files under `agent/data/`, not on `plan.md`.
+
+#### Tool: `read_opportunities`
 
 | Property | Value |
 |----------|-------|
-| **Name** | `plan_read_section` |
-| **Description** | Read a named section from plan.md by its heading |
-| **Input Schema** | `{"section_name": str}` |
-| **Returns** | `{section_name, content, line_start, line_end}` |
+| **Name** | `read_opportunities` |
+| **Description** | Read the full opportunity table from `agent/data/opportunities.md` |
+| **Input Schema** | `{}` (no parameters) |
+| **Returns** | `{content: str, row_count: int}` |
 
 **Implementation Notes:**
-- Parses `plan.md` using regex to find `## N. Section Name` or `## Section Name` headings
-- Returns all content between the matched heading and the next heading of equal or higher level
-- If section not found, returns `{found: false, available_sections: [...]}`
+- Reads the entire `agent/data/opportunities.md` file
+- Returns the raw markdown content (the orchestrator passes this to the sub-agent)
+- Returns `row_count` (number of data rows in the table, excluding header)
 
-#### Tool: `plan_append_entry`
+#### Tool: `upsert_opportunity`
 
 | Property | Value |
 |----------|-------|
-| **Name** | `plan_append_entry` |
-| **Description** | Append a structured entry to the Job Search Status table in plan.md |
+| **Name** | `upsert_opportunity` |
+| **Description** | Insert or update a row in `agent/data/opportunities.md` |
 | **Input Schema** | `{"company": str, "position": str, "status": str, "date": str, "source": str, "notes": str}` |
-| **Returns** | `{success: bool, table_row_count: int}` |
+| **Returns** | `{success: bool, action: "inserted" | "updated", row_count: int}` |
 
 **Implementation Notes:**
-- Locates the markdown table under `## 13. Job Search Status`
-- Appends a new row: `| {company} | {position} | {status} | {date} | {source} | {notes} |`
+- Deduplicates by `company + position`: if a row with the same pair exists, updates it; otherwise appends a new row
 - Validates `status` against allowed values: `Applied`, `Phone Screen`, `Interview Scheduled`, `Interviewed`, `Offer`, `Rejected`, `Withdrawn`, `Ghosted`
-- Deduplicates by checking if a row with the same company + position already exists (updates instead of appending)
-- Writes atomically using a temp file + rename pattern
+- Writes atomically using a temp file + `os.replace()`
 
-#### Tool: `plan_update_section`
+#### Tool: `append_activity_log`
 
 | Property | Value |
 |----------|-------|
-| **Name** | `plan_update_section` |
-| **Description** | Replace or update content within a named section of plan.md |
-| **Input Schema** | `{"section_name": str, "new_content": str, "mode": str}` |
-| **Returns** | `{success: bool, chars_written: int}` |
+| **Name** | `append_activity_log` |
+| **Description** | Append a timestamped entry to `agent/data/activity_log.md` |
+| **Input Schema** | `{"action": str, "details": str}` |
+| **Returns** | `{success: bool, entry_count: int}` |
 
 **Implementation Notes:**
-- `mode` is one of: `replace` (overwrite entire section body), `append` (add to end of section), `prepend` (add to beginning of section)
-- Preserves the section heading itself
-- Validates that the section exists before modifying
-- Creates a backup of plan.md before each write (`plan.md.bak`)
+- Auto-generates ISO-8601 timestamp
+- Appends a new row: `| {timestamp} | {action} | {details} |`
+- Append-only — never modifies existing entries
+
+#### Tool: `read_sweep_state`
+
+| Property | Value |
+|----------|-------|
+| **Name** | `read_sweep_state` |
+| **Description** | Read polling metadata from `agent/data/sweep_state.md` |
+| **Input Schema** | `{}` (no parameters) |
+| **Returns** | `{last_sweep_timestamp: str, last_sweep_type: str, ...}` |
+
+**Implementation Notes:**
+- Parses the key-value table in `agent/data/sweep_state.md`
+- Returns all fields as a flat dictionary
+
+#### Tool: `update_sweep_state`
+
+| Property | Value |
+|----------|-------|
+| **Name** | `update_sweep_state` |
+| **Description** | Update polling metadata in `agent/data/sweep_state.md` |
+| **Input Schema** | `{"last_sweep_timestamp": str, "last_sweep_type": str, "emails_scanned": int, "events_scanned": int, "matches_found": int, "new_opportunities": int}` |
+| **Returns** | `{success: bool}` |
+
+**Implementation Notes:**
+- Overwrites the key-value table with updated values
+- Writes atomically using a temp file + `os.replace()`
 
 ---
 
@@ -491,8 +526,8 @@ Invoke this skill when the orchestrator asks to check email, scan for
 job updates, or monitor correspondence from employers/recruiters.
 
 ## Context-Driven Scanning
-You will receive the current Job Search Status table from plan.md as
-context. Use this to:
+You will receive the current Job Search Status table (from
+agent/data/opportunities.md) as context. Use this to:
 1. Construct targeted gmail_search queries (e.g., search for each
    company name, or broad job-related terms — use your judgment)
 2. Match results against known opportunities in the table
@@ -565,8 +600,9 @@ wants to review the interview schedule, or needs to match calendar events
 to tracked job opportunities.
 
 ## Context-Driven Event Analysis
-You will receive the current Job Search Status table from plan.md as
-context. Use this to match calendar events to known opportunities.
+You will receive the current Job Search Status table (from
+agent/data/opportunities.md) as context. Use this to match calendar
+events to known opportunities.
 
 ## How to Identify Interview Events (LLM Judgment)
 Do NOT use hardcoded keyword lists. Instead, use your reasoning to
@@ -632,8 +668,8 @@ The system does **not** use hardcoded keyword lists, regex patterns, or sender-d
 ┌─────────────────────────────────────────────────────────────────┐
 │  BEFORE EACH SWEEP                                              │
 │                                                                 │
-│  1. Orchestrator calls plan_read_section("Job Search Status")   │
-│     → Gets the full markdown table of tracked opportunities     │
+│  1. Orchestrator calls read_opportunities()                     │
+│     → Gets the full markdown content of opportunities.md        │
 │                                                                 │
 │  2. Orchestrator constructs Task prompt:                        │
 │     ┌───────────────────────────────────────────────────────┐   │
@@ -678,7 +714,7 @@ When the LLM cannot confidently match an email/event:
 - It sets `matched_company` and `matched_position` to `null`
 - It sets `is_new_opportunity` to `false` (since it doesn't know)
 - It adds a `reasoning` explaining the ambiguity
-- The orchestrator can flag these for human review rather than auto-updating plan.md
+- The orchestrator can flag these for human review rather than auto-updating opportunities.md
 
 ---
 
@@ -727,7 +763,7 @@ if __name__ == "__main__":
 
 ### 7.4 Last Sweep Timestamp
 
-A `last_sweep_timestamp` is maintained in the Agent Activity Log section of `plan.md`. The orchestrator reads this before each incremental sweep and passes it to the sub-agent so the LLM can construct appropriate `after_date` queries.
+A `last_sweep_timestamp` is maintained in `agent/data/sweep_state.md`. The orchestrator calls `read_sweep_state` before each incremental sweep and passes the timestamp to the sub-agent so the LLM can construct appropriate `after_date` queries.
 
 ### 7.5 Graceful Shutdown
 
@@ -745,38 +781,29 @@ A `last_sweep_timestamp` is maintained in the Agent Activity Log section of `pla
 
 ---
 
-## 8. State Management & plan.md Synchronization <a id="state-management"></a>
+## 8. State Management & Data Files <a id="state-management"></a>
 
 ### 8.1 Design Principles
 
-1. **plan.md is the source of truth** — All job search state lives in this file
-2. **Atomic writes** — Use temp-file + rename to prevent corruption
-3. **Backup before write** — Maintain `plan.md.bak` for rollback
-4. **Deduplication** — Company + position uniquely identifies a row; updates overwrite, never duplicate
-5. **Append-only log** — A separate `## Agent Activity Log` section captures timestamped actions
+1. **`plan.md` is never read or written at runtime** — It is a planning document only
+2. **Dedicated data files** — All runtime state lives in `agent/data/` as separate, focused files
+3. **Atomic writes** — Use temp-file + `os.replace()` to prevent corruption
+4. **Deduplication** — Company + position uniquely identifies a row; `upsert_opportunity` updates or inserts
+5. **Append-only audit log** — `activity_log.md` is append-only for traceability
 
-### 8.2 plan.md Section Contract
+### 8.2 Data File Contracts
 
-The state management tools expect `plan.md` to follow this structure:
-
-```
-## 13. Job Search Status
-
-| Company | Position | Status | Last Updated | Source | Notes |
-|---------|----------|--------|-------------|--------|-------|
-| ... rows ... |
-
-## Agent Activity Log
-
-| Timestamp | Action | Details |
-|-----------|--------|---------|
-| ... rows ... |
-```
+| File | Purpose | Read/Write Pattern |
+|------|---------|-------------------|
+| `agent/data/opportunities.md` | Tracked job opportunities table | Read before each sweep; upserted after |
+| `agent/data/activity_log.md` | Timestamped audit trail with LLM reasoning | Append-only after each action |
+| `agent/data/sweep_state.md` | Polling metadata (last timestamp, counts) | Read before sweep; overwritten after |
 
 ### 8.3 Synchronization Flow
 
 ```
-Orchestrator reads Job Search Status from plan.md
+Orchestrator calls read_opportunities() → gets opportunity table
+Orchestrator calls read_sweep_state()   → gets last sweep timestamp
         │
         ▼
 Orchestrator constructs Task prompt with FULL opportunity table
@@ -796,14 +823,14 @@ Orchestrator receives results via Task tool
         ▼
 For each finding:
   ├─ matched_company + matched_position present?
-  │   ├─ YES (existing) → plan_update_section (update status, notes)
-  │   ├─ YES (new)      → plan_append_entry (new row)
-  │   └─ NULL (ambiguous) → Log for human review, do not auto-update
+  │   ├─ YES (existing) → upsert_opportunity (update status, notes)
+  │   ├─ YES (new)      → upsert_opportunity (new row)
+  │   └─ NULL (ambiguous) → append_activity_log only, flag for review
   │
-  └─ Log action to "Agent Activity Log" with reasoning
+  └─ append_activity_log with reasoning
         │
         ▼
-Update last_sweep_timestamp in Agent Activity Log
+update_sweep_state (timestamp, counts)
         │
         ▼
 Orchestrator summarizes changes to user
@@ -857,14 +884,19 @@ Orchestrator summarizes changes to user
 ### 10.1 Full Monitoring Sweep Sequence
 
 ```
-Launch/Timer            Orchestrator              CommsSubAgent           Gmail API    Calendar API    plan.md
+Launch/Timer            Orchestrator              CommsSubAgent           Gmail API    Calendar API    agent/data/
      │                      │                          │                     │              │            │
      │  Trigger sweep       │                          │                     │              │            │
      │─────────────────────►│                          │                     │              │            │
      │                      │                          │                     │              │            │
-     │                      │  plan_read_section("Job Search Status")        │              │            │
+     │                      │  read_opportunities()    │                     │              │            │
      │                      │────────────────────────────────────────────────────────────────────────────►│
-     │                      │  current opportunity table                     │              │            │
+     │                      │  opportunities.md content │                     │              │            │
+     │                      │◄────────────────────────────────────────────────────────────────────────────│
+     │                      │                          │                     │              │            │
+     │                      │  read_sweep_state()      │                     │              │            │
+     │                      │────────────────────────────────────────────────────────────────────────────►│
+     │                      │  sweep_state.md content   │                     │              │            │
      │                      │◄────────────────────────────────────────────────────────────────────────────│
      │                      │                          │                     │              │            │
      │                      │  Task("Scan comms.       │                     │              │            │
@@ -905,11 +937,12 @@ Launch/Timer            Orchestrator              CommsSubAgent           Gmail 
      │                      │  reasoning per item      │                     │              │            │
      │                      │◄─────────────────────────│                     │              │            │
      │                      │                          │                     │              │            │
-     │                      │  plan_append_entry / plan_update_section       │              │            │
-     │                      │  (based on LLM match results)                  │              │            │
+     │                      │  upsert_opportunity (per match)                │              │            │
      │                      │────────────────────────────────────────────────────────────────────────────►│
-     │                      │  {success: true}          │                     │              │            │
-     │                      │◄────────────────────────────────────────────────────────────────────────────│
+     │                      │  append_activity_log (per action)              │              │            │
+     │                      │────────────────────────────────────────────────────────────────────────────►│
+     │                      │  update_sweep_state                            │              │            │
+     │                      │────────────────────────────────────────────────────────────────────────────►│
      │                      │                          │                     │              │            │
      │  "Sweep complete.    │                          │                     │              │            │
      │   2 emails matched,  │                          │                     │              │            │
@@ -929,21 +962,25 @@ New files to create (under the existing `jobapps/` project root):
 
 ```
 jobapps/
-├── plan.md                          ← THIS FILE (source of truth)
-├── agent/                           ← New: Python agent package
+├── plan.md                          ← THIS FILE (architecture docs only, never read at runtime)
+├── agent/                           ← Python agent package
 │   ├── __init__.py
-│   ├── main.py                      ← Entry point: initializes orchestrator
+│   ├── main.py                      ← Entry point: initializes orchestrator + polling loop
 │   ├── orchestrator.py              ← CareerOrchestratorAgent logic
 │   ├── config.py                    ← Configuration (polling interval, lookback days, paths)
 │   ├── requirements.txt             ← Python dependencies
 │   ├── .env                         ← Agent-specific env vars (gitignored)
+│   ├── data/                        ← Runtime data files (agent reads/writes these)
+│   │   ├── opportunities.md         ← Job opportunity table (source of truth)
+│   │   ├── activity_log.md          ← Timestamped audit trail (append-only)
+│   │   └── sweep_state.md           ← Polling metadata (last sweep time, counts)
 │   ├── credentials/                 ← Google OAuth credentials (gitignored)
 │   │   ├── client_secret.json       ← OAuth client config
 │   │   └── token.json               ← Cached auth token (auto-generated)
 │   ├── tools/                       ← Custom MCP tool implementations
 │   │   ├── __init__.py
 │   │   ├── comms_tools.py           ← Gmail + Calendar tools + MCP server
-│   │   ├── state_tools.py           ← plan.md read/write tools + MCP server
+│   │   ├── state_tools.py           ← Data file read/write tools + MCP server
 │   │   └── google_auth.py           ← Shared Google OAuth helper
 │   └── tests/                       ← Unit tests
 │       ├── __init__.py
@@ -988,24 +1025,14 @@ pytest-asyncio>=0.23.0
 
 ---
 
-## 13. Job Search Status <a id="job-search-status"></a>
-
-> **This section is the agent-managed source of truth.** The Career Tracker Agent appends and updates rows here automatically based on Gmail and Calendar findings.
-
-| Company | Position | Status | Last Updated | Source | Notes |
-|---------|----------|--------|-------------|--------|-------|
-| _(Agent will populate this table during operation)_ | | | | | |
-
----
-
-## 14. Implementation Roadmap <a id="implementation-roadmap"></a>
+## 13. Implementation Roadmap <a id="implementation-roadmap"></a>
 
 ### Phase 1: Foundation (Estimated: 2-3 hours)
 - [ ] Create `agent/` directory structure
 - [ ] Set up `requirements.txt` and virtual environment
 - [ ] Implement `google_auth.py` (OAuth flow + token caching)
-- [ ] Implement `state_tools.py` (plan.md read/write/append)
-- [ ] Write unit tests for state tools against a test markdown file
+- [ ] Implement `state_tools.py` (opportunities.md, activity_log.md, sweep_state.md read/write)
+- [ ] Write unit tests for state tools against test data files
 
 ### Phase 2: Communication Tools (Estimated: 3-4 hours)
 - [ ] Implement `comms_tools.py` — `gmail_search` and `gmail_get_message` (generic, no hardcoded filters)
@@ -1016,7 +1043,7 @@ pytest-asyncio>=0.23.0
 ### Phase 3: Agent Wiring + Polling Loop (Estimated: 3-4 hours)
 - [ ] Implement `orchestrator.py` with `ClaudeSDKClient` setup
 - [ ] Define `CommunicationsSubAgent` via `AgentDefinition` with LLM-driven matching prompt
-- [ ] Implement context-injection pattern: orchestrator reads plan.md, passes table to sub-agent in Task prompt
+- [ ] Implement context-injection pattern: orchestrator reads opportunities.md, passes table to sub-agent in Task prompt
 - [ ] Wire MCP servers into `ClaudeAgentOptions`
 - [ ] Implement `main.py` with launch sweep + 30-minute `asyncio` polling loop
 - [ ] Implement `config.py` with `POLL_INTERVAL_SECONDS`, `LAUNCH_LOOKBACK_DAYS`, `CALENDAR_LOOKAHEAD_DAYS`
@@ -1028,13 +1055,13 @@ pytest-asyncio>=0.23.0
 - [ ] Test skill discovery and invocation
 
 ### Phase 5: Integration Testing (Estimated: 2-3 hours)
-- [ ] End-to-end test: OAuth → Gmail scan → LLM matches to opportunity → plan.md update
-- [ ] End-to-end test: OAuth → Calendar scan → LLM matches to opportunity → plan.md update
+- [ ] End-to-end test: OAuth → Gmail scan → LLM matches to opportunity → opportunities.md update
+- [ ] End-to-end test: OAuth → Calendar scan → LLM matches to opportunity → opportunities.md update
 - [ ] Test LLM matching accuracy: verify emails get associated with correct opportunities
 - [ ] Test new opportunity detection: verify untracked companies get flagged as `is_new_opportunity`
 - [ ] Test deduplication logic (re-running sweep doesn't create duplicate rows)
 - [ ] Test polling loop: verify 30-minute interval, incremental scanning, timestamp tracking
-- [ ] Test error handling (expired token, API quota, malformed plan.md)
+- [ ] Test error handling (expired token, API quota, malformed data files)
 
 ### Phase 6: Polish (Estimated: 1-2 hours)
 - [ ] Add `--dry-run` flag for preview without writes
@@ -1043,33 +1070,23 @@ pytest-asyncio>=0.23.0
 
 ---
 
-## 15. Risk Register & Mitigations <a id="risk-register"></a>
+## 14. Risk Register & Mitigations <a id="risk-register"></a>
 
 | Risk | Severity | Mitigation |
 |------|----------|------------|
 | Google OAuth token expires during long-running session | Medium | Auto-refresh via `google-auth-oauthlib`; re-auth fallback in `google_auth.py` |
 | Gmail API rate limiting (250 quota units/user/sec) | Low | Batch requests; respect `429` responses with exponential backoff; 30-min polling avoids burst |
-| `plan.md` concurrent write corruption | Medium | Atomic write via temp file + `os.replace()`; backup before write |
+| Data file concurrent write corruption | Medium | Atomic write via temp file + `os.replace()` per data file |
 | Sub-agent returns malformed JSON | Medium | Orchestrator validates structure before calling state tools |
 | Windows command line length limit for sub-agent prompts | Medium | Large opportunity tables may exceed 8191 chars — truncate or summarize table if >50 rows |
 | Skill not discovered by SDK | Low | Verify `setting_sources=["project"]` is set; check `.claude/skills/` path |
 | LLM mismatches email to wrong opportunity | Medium | `reasoning` field provides audit trail; user can review and correct; ambiguous matches are flagged rather than auto-committed |
-| LLM hallucinated company/position for new opportunity | Low | Orchestrator flags `is_new_opportunity` items for human review before committing to plan.md |
+| LLM hallucinated company/position for new opportunity | Low | Orchestrator flags `is_new_opportunity` items for human review before committing to opportunities.md |
 | Cost accumulation from 30-min polling | Medium | Sub-agent uses `sonnet` model; `max_turns=20` cap per sweep; `max_budget_usd` configurable |
 | Missing meeting link in calendar event | Low | LLM checks `conferenceData` first, then scans description for URLs |
 | Calendar returns too many non-interview events | Low | LLM filters using judgment + opportunity context; only matched events are reported |
 
 ---
 
-## Agent Activity Log
-
-> **This section is auto-populated by the Career Tracker Agent during operation.**
-
-| Timestamp | Action | Details |
-|-----------|--------|---------|
-| 2026-02-13T00:00:00Z | Plan Created | Initial architectural plan generated. Awaiting manual approval. |
-| 2026-02-13T00:00:00Z | Plan Revised | Added: LLM-driven opportunity matching (Section 6), polling architecture with launch + 30-min interval (Section 7). Removed all hardcoded keyword matching from tools and skills. Updated sub-agent to receive opportunity table context. |
-
----
-
 *This plan was generated on February 13, 2026. No implementation code has been executed. Awaiting manual approval before proceeding to Phase 1.*
+*Runtime state is managed in `agent/data/` — this document is architecture only.*
